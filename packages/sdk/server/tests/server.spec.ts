@@ -15,7 +15,6 @@ import AgentRegistry, { type Agent, type AgentHandle, type AssistantStreamFrame 
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createInboxStub, mountAgentLoopTestDependencies, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 
 import SessionStore, { Session, SessionId, SessionSeq, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
@@ -35,6 +34,7 @@ function fixtureAgent(options: Partial<Agent> & Pick<Agent, 'id'>): Agent {
   const inbox = createInboxStub()
   return {
     ctx, id, session: Session.create(id), options: {}, status: 'idle', inbox,
+    model: unsupportedModel(),
     followup: (message) => { inbox.append('next-turn', message) },
     steer: (message) => { inbox.append('next-step', message) },
     inject: (message) => { inbox.append('next-step', message) },
@@ -1710,7 +1710,7 @@ describe('HarnessSdkJsonRpcServer', () => {
 
 
 describe('SDK control ownership and routing', () => {
-  it('addresses only registered SDK descendants and keeps approvals bound to their session', { timeout: 20_000 }, async () => {
+  it('addresses only registered SDK descendants and keeps approvals bound to their session', async () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'dsh-sdk-controls-'))
     const ctx = await makeHarness(storageDir)
     await ctx.plugin(ApprovalService)
@@ -1768,7 +1768,7 @@ describe('SDK control ownership and routing', () => {
       await ctx.fiber.dispose()
       await rm(storageDir, { recursive: true, force: true })
     }
-  }, 20_000)
+  })
 })
 
 it('rejects inactive exports, invalid fork destinations, and conflicting resumed history', async () => {

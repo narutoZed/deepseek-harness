@@ -565,17 +565,18 @@ describe('streamable-http — in-process MCP server', () => {
       await apply(filtered, {
         transport: 'streamable-http', serverName: 'filtered', url: baseUrl,
         headers: { Authorization: 'Bearer e2e-test-token' }, toolCallTimeoutMs: 15_000,
+        closeTimeoutMs: 5_000, expandTemplates: false,
         failOnStartupError: true, allowTools: ['p*', 'shout'], denyTools: ['shout'],
       })
       expect(filtered.tools.schemas().map(tool => tool.name)).toEqual(['mcp__filtered__ping'])
       expect(ctx.tools.get('mcp__web__shout')).toBeDefined()
       const before = seenAuth.length
-      const denied = await filtered.tools.execute({
+      const denied = await executeToolFixture(filtered, {
         signal: testToolSignal, callId: nextCallId(), name: 'mcp__filtered__shout', arguments: { message: 'blocked' },
       })
       expect(denied.isError).toBe(true)
       expect(seenAuth).toHaveLength(before)
-      const allowed = await filtered.tools.execute({
+      const allowed = await executeToolFixture(filtered, {
         signal: testToolSignal, callId: nextCallId(), name: 'mcp__filtered__ping', arguments: {},
       })
       expect(allowed.isError).toBe(false)
