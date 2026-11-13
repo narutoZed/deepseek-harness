@@ -1,14 +1,15 @@
 /**
  * Tests for the writable-root derivation: the mode's meaning as a canonical
  * allow-list. Pinned here so the fs fence and the Seatbelt profile — both
- * deriving from `writableRoots` — cannot drift.
+ * deriving from `writableRoots` — cannot drift, and so the workspace-plus-
+ * additional set stays one shared derivation across backend dialects.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { canonicalPath, writableRoots } from '@deepseek-ai/dsh-sandbox'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { canonicalPath, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
 
 /** Every temp root created by this file, removed after each test. */
 const roots: string[] = []
@@ -28,25 +29,77 @@ describe('canonicalPath', () => {
   })
 })
 
+describe('workspaceWritableRoots', () => {
+  it('workspace-write grants only the workspace when no extra root is configured', () => {
+    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    roots.push(ws)
+    expect(workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: ws })).toEqual([realpathSync.native(ws)])
+  })
+
+  it('workspace-write deduplicates physical extra directories and rejects symlink aliases', () => {
+    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-')))
+    const alias = join(ws, 'alias')
+    symlinkSync(extra, alias, 'dir')
+    roots.push(ws, extra)
+    const grants = workspaceWritableRoots({
+      mode: 'workspace-write',
+      workspaceRoot: ws,
+      additionalWritableRoots: [extra, extra],
+    })
+    expect(grants).toEqual([realpathSync.native(ws), realpathSync.native(extra)])
+    expect(() => workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [alias] }))
+      .toThrow('use the physical directory path')
+  })
+
+  it.skipIf(process.platform !== 'win32')('accepts Windows casing and separator differences and retains the canonical directory identity', () => {
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-roots-')))
+    roots.push(ws)
+    const extra = join(ws, 'Memory')
+    mkdirSync(extra)
+    const alias = join(ws, 'memory').replaceAll('\\', '/')
+    const physical = realpathSync.native(extra)
+    expect(alias).not.toBe(physical)
+    const grants = workspaceWritableRoots({
+      mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [alias, extra],
+    })
+    expect(grants).toEqual([ws, physical])
+  })
+
+  it('rejects invalid extra roots and checks them again on each call', () => {
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-roots-')))
+    roots.push(ws)
+    const file = join(ws, 'file.txt')
+    const extra = join(ws, 'extra')
+    writeFileSync(file, 'file')
+    for (const path of [file, join(file, 'child'), extra]) {
+      expect(() => workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [path] }))
+        .toThrow('Invalid additional writable directory')
+    }
+    const policy = { mode: 'workspace-write' as const, workspaceRoot: ws, additionalWritableRoots: [extra] }
+    mkdirSync(extra)
+    expect(workspaceWritableRoots(policy)).toEqual([ws, extra])
+    rmSync(extra, { recursive: true })
+    expect(() => workspaceWritableRoots(policy)).toThrow('cannot read the directory')
+  })
+
+  it('reports inspection failures that do not establish a missing or non-directory path', () => {
+    const inspect = vi.spyOn(realpathSync, 'native').mockImplementationOnce(() => {
+      throw Object.assign(new Error('access denied'), { code: 'EACCES' })
+    })
+    try {
+      expect(() => workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: '/workspace', additionalWritableRoots: ['/private'] }))
+        .toThrow('cannot read the directory')
+    } finally { inspect.mockRestore() }
+  })
+
+  it('read-only grants nothing even when extra roots are carried on the policy', () => {
+    expect(workspaceWritableRoots({ mode: 'read-only', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'] })).toEqual([])
+    expect(writableRoots({ mode: 'read-only', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'] })).toEqual([])
+  })
+})
+
 describe('writableRoots', () => {
-  it.skipIf(process.platform === 'win32')('rejects a replaced directory instead of following its new symlink target', () => {
-    const base = mkdtempSync(join(tmpdir(), 'dsh-root-identity-'))
-    roots.push(base)
-    const cache = join(realpathSync.native(base), 'cache')
-    const target = join(realpathSync.native(base), 'target')
-    mkdirSync(cache)
-    mkdirSync(target)
-    const policy = { mode: 'workspace-write' as const, workspaceRoot: '/workspace', additionalWritableRoots: [cache] }
-    expect(writableRoots(policy)).toContain(cache)
-    rmSync(cache, { recursive: true })
-    symlinkSync(target, cache, 'dir')
-    expect(() => writableRoots(policy)).toThrow('changed its filesystem identity')
-  })
-  it('includes explicit cache roots only in workspace-write', () => {
-    const policy = { workspaceRoot: '/workspace', additionalWritableRoots: ['/cache/uv'] }
-    expect(writableRoots({ ...policy, mode: 'workspace-write' })).toContain('/cache/uv')
-    expect(writableRoots({ ...policy, mode: 'read-only' })).toEqual([])
-  })
   it('read-only grants nothing', () => {
     expect(writableRoots({ mode: 'read-only', workspaceRoot: process.cwd() })).toEqual([])
   })
@@ -60,5 +113,16 @@ describe('writableRoots', () => {
     expect(writable).toContain(realpathSync.native(tmpdir()))
     // Deduplicated after canonicalization (/tmp and os.tmpdir() may coincide).
     expect(new Set(writable).size).toBe(writable.length)
+  })
+
+  it('workspace-write includes an explicit extra directory beside the temp areas', () => {
+    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-')))
+    roots.push(ws, extra)
+    expect(writableRoots({
+      mode: 'workspace-write',
+      workspaceRoot: ws,
+      additionalWritableRoots: [extra],
+    })).toContain(realpathSync.native(extra))
   })
 })

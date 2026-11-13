@@ -84,8 +84,7 @@ export class SdkSubagentControl {
     try {
       const result = await subagents.prompt({
         requestId: brandString<SubagentPromptRequestId>(params.requestId),
-        parentSessionId: brandString<SessionId>(params.parentSessionId),
-        childSessionId: brandString<SessionId>(params.childSessionId), mode: 'continuable', delivery: 'queue',
+        childSessionId: brandString<SessionId>(params.childSessionId), delivery: 'queue',
         content: params.content,
         ...(params.clientTimeZone === undefined ? {} : { clientTimeZone: params.clientTimeZone }),
       }, this.abort.signal)
@@ -109,8 +108,7 @@ export class SdkSubagentControl {
   private async interruptTarget(params: SdkSubagentInterruptParams): Promise<{ accepted: true }> {
     try {
       const { subagents } = await this.target(params)
-      return subagents.interruptByParent(brandString<SessionId>(params.childSessionId),
-        brandString<SessionId>(params.parentSessionId), 'continuable')
+      return subagents.interruptByUser(brandString<SessionId>(params.childSessionId))
     } catch (error: unknown) { return rejectControl(error) }
   }
 

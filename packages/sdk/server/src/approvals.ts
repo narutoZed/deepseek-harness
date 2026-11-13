@@ -23,9 +23,17 @@ export class SdkApprovals {
    * @param transport - SDK notification channel.
    * @param owns - exact SDK agent ownership.
    */
-  constructor(ctx: Context, private readonly transport: JsonRpcTransportPeer, owns: (agent: Agent) => boolean) {
+  /**
+   * @param ctx - event owner.
+   * @param transport - SDK notification channel.
+   * @param owns - exact SDK agent ownership.
+   * @param requestStyle - whether the initialized client opted into the upstream
+   *   server-to-client `approval/request` calls; those own the decision when set.
+   */
+  constructor(ctx: Context, private readonly transport: JsonRpcTransportPeer, owns: (agent: Agent) => boolean,
+    private readonly requestStyle: () => boolean) {
     this.dispose = ctx.on('approval/request', (request, next) => {
-      if (this.closed || !owns(request.agent)) return next()
+      if (this.closed || this.requestStyle() || !owns(request.agent)) return next()
       return this.ask(request)
     }, { global: true })
   }

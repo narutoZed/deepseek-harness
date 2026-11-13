@@ -39,13 +39,22 @@
       "path": "../../session/working-directory"
     },
     {
+      "path": "../../schedule/schedule"
+    },
+    {
       "path": "../../interaction/user-questions"
     },
     {
-      "path": "../../session/session-persistence"
+      "path": "../../interaction/user-approval"
     },
     {
-      "path": "../../interaction/user-approval"
+      "path": "../../interaction/commands"
+    },
+    {
+      "path": "../../goal/goal"
+    },
+    {
+      "path": "../../session/session-persistence"
     },
     {
       "path": "../../session-query/session-query"

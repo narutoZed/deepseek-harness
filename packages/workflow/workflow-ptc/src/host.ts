@@ -205,16 +205,14 @@ export class PtcWorkflowRun implements WorkflowRun {
       label: `${this.meta.name} child ${callId}`,
       delivery: 'caller',
       signal: this.controller.signal,
-      request: {
-        cwd: await this.cwd,
-        prompt: [{ type: 'text', text: request.prompt }],
-        parent: this.parent,
-        ...request.schema === undefined ? {} : { outputSchema: request.schema },
-        ...request.provider === undefined && request.model === undefined ? {} : {
-          agentOptions: {
-            ...request.provider === undefined ? {} : { provider: request.provider },
-            ...request.model === undefined ? {} : { model: request.model },
-          },
+      cwd: await this.cwd,
+      prompt: [{ type: 'text', text: request.prompt }],
+      parent: this.parent,
+      ...request.schema === undefined ? {} : { outputSchema: request.schema },
+      ...request.provider === undefined && request.model === undefined ? {} : {
+        agentOptions: {
+          ...request.provider === undefined ? {} : { provider: request.provider },
+          ...request.model === undefined ? {} : { model: request.model },
         },
       },
     })
@@ -284,11 +282,19 @@ export class PtcWorkflowRun implements WorkflowRun {
     try {
       const cwd = await this.cwd
       this.requireActive()
+      if (this.runtime.sandboxMode === undefined && this.policy.mode !== 'danger-full-access') {
+        throw new Error(`workflow runtime cannot enforce the ${this.policy.mode} file policy`)
+      }
       const outcome = await this.runtime.run(this.runtime.resolve({
-        program: PROGRAM,
+        program: {
+          'function-body': PROGRAM,
+          repl: `await (async () => {\n${PROGRAM}\n})()`,
+          script: `(async () => {\n${PROGRAM}\n})()`,
+          'scoped-repl': `await (async () => {\n${PROGRAM}\n})()`,
+        }[this.runtime.programFormat],
         bindings: [{ global: 'workflowHost', functions: this.bindings() }],
         cwd,
-        sandboxPolicy: this.policy,
+        ...this.runtime.sandboxMode === undefined ? {} : { sandboxPolicy: this.policy },
         timeoutMs: null,
         signal: this.controller.signal,
       }))

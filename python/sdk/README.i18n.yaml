@@ -3,20 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write python/sdk/README.md
 /deepseek-harness-python-sdk:
-  en: b02f2d1ef0a5b9e8
-  zh: ad1a1af976a630cd
+  en: 43f7de064985e731
+  zh: 9ad59629660b1f13
 /deepseek-harness-python-sdk/optional-office-operations:
   en: ddf4dabea526cef1
   zh: 6e31cab10d2f3ed8
 /deepseek-harness-python-sdk/start-a-runtime:
-  en: 045e9ca836bd1777
-  zh: 4197dcfbdc0997b1
-/deepseek-harness-python-sdk/running-session-steering:
-  en: d4293c8148d47259
-  zh: b2114d6d07240ac1
+  en: ac793c588b13ce87
+  zh: 502015cda46de3ac
+/deepseek-harness-python-sdk/run-text-and-commands:
+  en: b2c847c1452e137d
+  zh: c595c5e82151d0cb
+/deepseek-harness-python-sdk/client-approvals:
+  en: 1d18c09832dd4a42
+  zh: 6e7260b650a1f987
 /deepseek-harness-python-sdk/customize-plugins:
-  en: d32ee602f121e6af
-  zh: fdea4487688e5774
+  en: 0cfa22d329a704db
+  zh: ff04b5e01e2c5936
+/deepseek-harness-python-sdk/native-user-questions:
+  en: 979ad00fe498b2be
+  zh: 4b656bd268292a13
 /deepseek-harness-python-sdk/results-and-notifications:
-  en: 440bc2d84f053e5d
-  zh: c38e8fe298301162
+  en: 6b81899ea865ffd2
+  zh: d9e326a3fb04e696

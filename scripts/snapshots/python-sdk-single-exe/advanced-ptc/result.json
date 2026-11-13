@@ -98,7 +98,7 @@
         "content": [
           {
             "type": "text",
-            "text": "Serial agent creation completed."
+            "text": "Serial agent creation completed. Ordinary and nested forks are independent; historical fork metadata remains readable."
           }
         ],
         "source": {
@@ -134,7 +134,7 @@
         "content": [
           {
             "type": "text",
-            "text": "权限：\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent file policy: danger-full-access. The file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`)."
+            "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n</system-reminder>"
           }
         ],
         "source": {
@@ -147,7 +147,7 @@
             },
             {
               "name": "sandbox:policy",
-              "text": "Current file policy: danger-full-access. The file sandbox does not restrict file modifications by available operations."
+              "text": "Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations."
             },
             {
               "name": "approval:policy",
@@ -320,7 +320,7 @@
               "type": "tool-call",
               "id": "advanced-code",
               "name": "run_code",
-              "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+              "arguments": "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
             }
           ],
           "source": {
@@ -375,7 +375,7 @@
             "dt": [],
             "id": "advanced-code",
             "args": [
-              "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+              "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
             ]
           },
           {
@@ -388,7 +388,7 @@
                 "type": "tool-call",
                 "id": "advanced-code",
                 "name": "run_code",
-                "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+                "arguments": "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
               }
             }
           },
@@ -439,7 +439,7 @@
         "step": 1,
         "callId": "advanced-code",
         "name": "run_code",
-        "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+        "arguments": "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
       }
     },
     {
@@ -457,8 +457,44 @@
       }
     },
     {
-      "type": "tool/ptc-dispatch",
+      "type": "job/registered",
       "seq": 24,
+      "time": 0,
+      "data": {
+        "jobId": "{{id:1}}",
+        "owner": "{{parent}}",
+        "kind": "snapshot",
+        "label": "snapshot_double",
+        "startedAt": 0,
+        "toolCall": {
+          "callId": "advanced-code:ptc:1",
+          "rootCallId": "advanced-code"
+        }
+      }
+    },
+    {
+      "type": "job/settled",
+      "seq": 25,
+      "time": 0,
+      "data": {
+        "jobId": "{{id:1}}",
+        "owner": "{{parent}}",
+        "kind": "snapshot",
+        "label": "snapshot_double",
+        "startedAt": 0,
+        "toolCall": {
+          "callId": "advanced-code:ptc:1",
+          "rootCallId": "advanced-code"
+        },
+        "finishedAt": 0,
+        "status": "completed",
+        "cause": "producer",
+        "producerReported": true
+      }
+    },
+    {
+      "type": "tool/ptc-dispatch",
+      "seq": 26,
       "time": 0,
       "data": {
         "rootCallId": "advanced-code",
@@ -479,7 +515,7 @@
     },
     {
       "type": "tool/result",
-      "seq": 25,
+      "seq": 27,
       "time": 0,
       "data": {
         "turn": 1,
@@ -494,7 +530,7 @@
           "content": [
             {
               "type": "text",
-              "text": "42"
+              "text": "42\n"
             }
           ],
           "isError": false,
@@ -508,7 +544,7 @@
     },
     {
       "type": "step/end",
-      "seq": 26,
+      "seq": 28,
       "time": 0,
       "data": {
         "turn": 1,
@@ -517,7 +553,7 @@
     },
     {
       "type": "step/start",
-      "seq": 27,
+      "seq": 29,
       "time": 0,
       "data": {
         "turn": 1,
@@ -526,17 +562,17 @@
     },
     {
       "type": "session-log-deepseek/delivery-accepted",
-      "seq": 28,
+      "seq": 30,
       "time": 0,
       "data": {
         "sessionId": "{{parent}}",
         "sessionFormatVersion": 4,
-        "throughSeq": 27
+        "throughSeq": 29
       }
     },
     {
       "type": "assistant/message",
-      "seq": 29,
+      "seq": 31,
       "time": 0,
       "data": {
         "turn": 1,
@@ -548,7 +584,7 @@
               "type": "tool-call",
               "id": "advanced-denied-ptc",
               "name": "run_code",
-              "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+              "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
             }
           ],
           "source": {
@@ -603,7 +639,7 @@
             "dt": [],
             "id": "advanced-denied-ptc",
             "args": [
-              "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+              "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
             ]
           },
           {
@@ -616,7 +652,7 @@
                 "type": "tool-call",
                 "id": "advanced-denied-ptc",
                 "name": "run_code",
-                "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+                "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
               }
             }
           },
@@ -660,19 +696,19 @@
     },
     {
       "type": "tool/call",
-      "seq": 30,
+      "seq": 32,
       "time": 0,
       "data": {
         "turn": 1,
         "step": 2,
         "callId": "advanced-denied-ptc",
         "name": "run_code",
-        "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+        "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
       }
     },
     {
       "type": "tool/ptc-dispatch-start",
-      "seq": 31,
+      "seq": 33,
       "time": 0,
       "data": {
         "rootCallId": "advanced-denied-ptc",
@@ -686,7 +722,7 @@
     },
     {
       "type": "tool/ptc-dispatch",
-      "seq": 32,
+      "seq": 34,
       "time": 0,
       "data": {
         "rootCallId": "advanced-denied-ptc",
@@ -712,7 +748,7 @@
     },
     {
       "type": "tool/result",
-      "seq": 33,
+      "seq": 35,
       "time": 0,
       "data": {
         "turn": 1,
@@ -727,7 +763,7 @@
           "content": [
             {
               "type": "text",
-              "text": "Auto review rejected tool \"snapshot_double\"; its body was not executed"
+              "text": "Auto review rejected tool \"snapshot_double\"; its body was not executed\n"
             }
           ],
           "isError": false,
@@ -735,13 +771,13 @@
         }
       },
       "sourceEventSeqs": [
-        30
+        32
       ],
       "surfaceOp": "append"
     },
     {
       "type": "step/end",
-      "seq": 34,
+      "seq": 36,
       "time": 0,
       "data": {
         "turn": 1,
@@ -750,7 +786,7 @@
     },
     {
       "type": "step/start",
-      "seq": 35,
+      "seq": 37,
       "time": 0,
       "data": {
         "turn": 1,
@@ -759,17 +795,17 @@
     },
     {
       "type": "session-log-deepseek/delivery-accepted",
-      "seq": 36,
+      "seq": 38,
       "time": 0,
       "data": {
         "sessionId": "{{parent}}",
         "sessionFormatVersion": 4,
-        "throughSeq": 35
+        "throughSeq": 37
       }
     },
     {
       "type": "assistant/message",
-      "seq": 37,
+      "seq": 39,
       "time": 0,
       "data": {
         "turn": 1,
@@ -877,7 +913,7 @@
     },
     {
       "type": "step/end",
-      "seq": 38,
+      "seq": 40,
       "time": 0,
       "data": {
         "turn": 1,
@@ -886,7 +922,7 @@
     },
     {
       "type": "command/run",
-      "seq": 39,
+      "seq": 41,
       "time": 0,
       "data": {
         "commandId": "{{command:1}}",
@@ -898,7 +934,7 @@
     },
     {
       "type": "feedback/record",
-      "seq": 40,
+      "seq": 42,
       "time": 0,
       "data": {
         "text": "The session needs a clearer explanation."
@@ -906,7 +942,7 @@
     },
     {
       "type": "command/done",
-      "seq": 41,
+      "seq": 43,
       "time": 0,
       "data": {
         "commandId": "{{command:1}}",
@@ -916,7 +952,7 @@
     },
     {
       "type": "feedback/record",
-      "seq": 42,
+      "seq": 44,
       "time": 0,
       "data": {
         "category": "other"
@@ -924,7 +960,7 @@
     },
     {
       "type": "feedback/message-put",
-      "seq": 43,
+      "seq": 45,
       "time": 0,
       "data": {
         "sessionId": "{{parent}}",
@@ -941,7 +977,7 @@
     },
     {
       "type": "feedback/message-put",
-      "seq": 44,
+      "seq": 46,
       "time": 0,
       "data": {
         "sessionId": "{{parent}}",
@@ -957,7 +993,7 @@
     },
     {
       "type": "feedback/message-delete",
-      "seq": 45,
+      "seq": 47,
       "time": 0,
       "data": {
         "sessionId": "{{parent}}",
@@ -966,7 +1002,7 @@
     },
     {
       "type": "turn/end",
-      "seq": 46,
+      "seq": 48,
       "time": 0,
       "data": {
         "turn": 1,
@@ -1120,7 +1156,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Serial agent creation completed."
+                "text": "Serial agent creation completed. Ordinary and nested forks are independent; historical fork metadata remains readable."
               }
             ],
             "source": {
@@ -1168,7 +1204,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "权限：\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent file policy: danger-full-access. The file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`)."
+                "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n</system-reminder>"
               }
             ],
             "source": {
@@ -1181,7 +1217,7 @@
                 },
                 {
                   "name": "sandbox:policy",
-                  "text": "Current file policy: danger-full-access. The file sandbox does not restrict file modifications by available operations."
+                  "text": "Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations."
                 },
                 {
                   "name": "approval:policy",
@@ -1273,19 +1309,6 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "start",
-          "attemptId": "{{parent}}:1",
-          "revision": 1,
-          "turn": 1,
-          "step": 1
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
@@ -1300,30 +1323,6 @@
             ],
             "source": {
               "kind": "fallback"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:1",
-          "revision": 2,
-          "index": 0,
-          "time": 0,
-          "chunk": {
-            "type": "finish",
-            "reason": {
-              "kind": "error",
-              "failure": {
-                "code": "IMAGE_OFFLOAD_REQUIRED",
-                "message": "authored image budget failure",
-                "offloadImages": 1
-              }
             }
           }
         }
@@ -1357,23 +1356,6 @@
                 }
               }
             ]
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "end",
-          "attemptId": "{{parent}}:1",
-          "revision": 3,
-          "index": 1,
-          "outcome": {
-            "kind": "committed",
-            "eventType": "assistant/attempt",
-            "seq": 17
           }
         }
       }
@@ -1429,19 +1411,6 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "start",
-          "attemptId": "{{parent}}:2",
-          "revision": 4,
-          "turn": 1,
-          "step": 1
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
@@ -1453,138 +1422,6 @@
             "sessionId": "{{parent}}",
             "sessionFormatVersion": 4,
             "throughSeq": 19
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:2",
-          "revision": 5,
-          "index": 0,
-          "time": 0,
-          "chunk": {
-            "type": "block-start",
-            "index": 0,
-            "blockType": "tool-call"
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:2",
-          "revision": 6,
-          "index": 1,
-          "time": 0,
-          "chunk": {
-            "type": "tool-call-delta",
-            "index": 0,
-            "id": "advanced-code",
-            "name": "run_code",
-            "argumentsDelta": ""
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:2",
-          "revision": 7,
-          "index": 2,
-          "time": 0,
-          "chunk": {
-            "type": "tool-call-delta",
-            "index": 0,
-            "id": "advanced-code",
-            "argumentsDelta": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:2",
-          "revision": 8,
-          "index": 3,
-          "time": 0,
-          "chunk": {
-            "type": "block-end",
-            "index": 0,
-            "block": {
-              "type": "tool-call",
-              "id": "advanced-code",
-              "name": "run_code",
-              "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:2",
-          "revision": 9,
-          "index": 4,
-          "time": 0,
-          "chunk": {
-            "type": "usage",
-            "usage": {
-              "inputTokens": 3,
-              "outputTokens": 3,
-              "totalTokens": 6
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:2",
-          "revision": 10,
-          "index": 5,
-          "time": 0,
-          "chunk": {
-            "type": "finish",
-            "reason": {
-              "kind": "tool-calls"
-            },
-            "replayState": {
-              "response": {
-                "kind": "deepseek-messages",
-                "version": 1,
-                "model": "smoke-model"
-              },
-              "blocks": [
-                {
-                  "type": "tool-call"
-                }
-              ]
-            }
           }
         }
       }
@@ -1607,7 +1444,7 @@
                   "type": "tool-call",
                   "id": "advanced-code",
                   "name": "run_code",
-                  "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+                  "arguments": "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
                 }
               ],
               "source": {
@@ -1662,7 +1499,7 @@
                 "dt": [],
                 "id": "advanced-code",
                 "args": [
-                  "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+                  "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
                 ]
               },
               {
@@ -1675,7 +1512,7 @@
                     "type": "tool-call",
                     "id": "advanced-code",
                     "name": "run_code",
-                    "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+                    "arguments": "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
                   }
                 }
               },
@@ -1720,23 +1557,6 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "end",
-          "attemptId": "{{parent}}:2",
-          "revision": 11,
-          "index": 6,
-          "outcome": {
-            "kind": "committed",
-            "eventType": "assistant/message",
-            "seq": 21
-          }
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
@@ -1749,7 +1569,7 @@
             "step": 1,
             "callId": "advanced-code",
             "name": "run_code",
-            "arguments": "{\"code\": \"return await tools.snapshot_double({ value: 21 })\", \"description\": \"Call the configured Plugin tool\"}"
+            "arguments": "{\"code\": \"inspect(await tools.snapshot_double({ value: 21 }))\", \"description\": \"Call the configured Plugin tool\"}"
           }
         }
       }
@@ -1779,8 +1599,56 @@
       "payload": {
         "sessionId": "{{parent}}",
         "event": {
-          "type": "tool/ptc-dispatch",
+          "type": "job/registered",
           "seq": 24,
+          "time": 0,
+          "data": {
+            "jobId": "{{id:1}}",
+            "owner": "{{parent}}",
+            "kind": "snapshot",
+            "label": "snapshot_double",
+            "startedAt": 0,
+            "toolCall": {
+              "callId": "advanced-code:ptc:1",
+              "rootCallId": "advanced-code"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{parent}}",
+        "event": {
+          "type": "job/settled",
+          "seq": 25,
+          "time": 0,
+          "data": {
+            "jobId": "{{id:1}}",
+            "owner": "{{parent}}",
+            "kind": "snapshot",
+            "label": "snapshot_double",
+            "startedAt": 0,
+            "toolCall": {
+              "callId": "advanced-code:ptc:1",
+              "rootCallId": "advanced-code"
+            },
+            "finishedAt": 0,
+            "status": "completed",
+            "cause": "producer",
+            "producerReported": true
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{parent}}",
+        "event": {
+          "type": "tool/ptc-dispatch",
+          "seq": 26,
           "time": 0,
           "data": {
             "rootCallId": "advanced-code",
@@ -1807,7 +1675,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "tool/result",
-          "seq": 25,
+          "seq": 27,
           "time": 0,
           "data": {
             "turn": 1,
@@ -1822,7 +1690,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "42"
+                  "text": "42\n"
                 }
               ],
               "isError": false,
@@ -1842,7 +1710,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "step/end",
-          "seq": 26,
+          "seq": 28,
           "time": 0,
           "data": {
             "turn": 1,
@@ -1857,7 +1725,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "step/start",
-          "seq": 27,
+          "seq": 29,
           "time": 0,
           "data": {
             "turn": 1,
@@ -1867,162 +1735,17 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "start",
-          "attemptId": "{{parent}}:3",
-          "revision": 12,
-          "turn": 1,
-          "step": 2
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
         "event": {
           "type": "session-log-deepseek/delivery-accepted",
-          "seq": 28,
+          "seq": 30,
           "time": 0,
           "data": {
             "sessionId": "{{parent}}",
             "sessionFormatVersion": 4,
-            "throughSeq": 27
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:3",
-          "revision": 13,
-          "index": 0,
-          "time": 0,
-          "chunk": {
-            "type": "block-start",
-            "index": 0,
-            "blockType": "tool-call"
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:3",
-          "revision": 14,
-          "index": 1,
-          "time": 0,
-          "chunk": {
-            "type": "tool-call-delta",
-            "index": 0,
-            "id": "advanced-denied-ptc",
-            "name": "run_code",
-            "argumentsDelta": ""
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:3",
-          "revision": 15,
-          "index": 2,
-          "time": 0,
-          "chunk": {
-            "type": "tool-call-delta",
-            "index": 0,
-            "id": "advanced-denied-ptc",
-            "argumentsDelta": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:3",
-          "revision": 16,
-          "index": 3,
-          "time": 0,
-          "chunk": {
-            "type": "block-end",
-            "index": 0,
-            "block": {
-              "type": "tool-call",
-              "id": "advanced-denied-ptc",
-              "name": "run_code",
-              "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:3",
-          "revision": 17,
-          "index": 4,
-          "time": 0,
-          "chunk": {
-            "type": "usage",
-            "usage": {
-              "inputTokens": 3,
-              "outputTokens": 3,
-              "totalTokens": 6
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:3",
-          "revision": 18,
-          "index": 5,
-          "time": 0,
-          "chunk": {
-            "type": "finish",
-            "reason": {
-              "kind": "tool-calls"
-            },
-            "replayState": {
-              "response": {
-                "kind": "deepseek-messages",
-                "version": 1,
-                "model": "smoke-model"
-              },
-              "blocks": [
-                {
-                  "type": "tool-call"
-                }
-              ]
-            }
+            "throughSeq": 29
           }
         }
       }
@@ -2033,7 +1756,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "assistant/message",
-          "seq": 29,
+          "seq": 31,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2045,7 +1768,7 @@
                   "type": "tool-call",
                   "id": "advanced-denied-ptc",
                   "name": "run_code",
-                  "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+                  "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
                 }
               ],
               "source": {
@@ -2100,7 +1823,7 @@
                 "dt": [],
                 "id": "advanced-denied-ptc",
                 "args": [
-                  "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+                  "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
                 ]
               },
               {
@@ -2113,7 +1836,7 @@
                     "type": "tool-call",
                     "id": "advanced-denied-ptc",
                     "name": "run_code",
-                    "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+                    "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
                   }
                 }
               },
@@ -2158,36 +1881,19 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "end",
-          "attemptId": "{{parent}}:3",
-          "revision": 19,
-          "index": 6,
-          "outcome": {
-            "kind": "committed",
-            "eventType": "assistant/message",
-            "seq": 29
-          }
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
         "event": {
           "type": "tool/call",
-          "seq": 30,
+          "seq": 32,
           "time": 0,
           "data": {
             "turn": 1,
             "step": 2,
             "callId": "advanced-denied-ptc",
             "name": "run_code",
-            "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { return error.message }\", \"description\": \"Catch a structured inner tool denial\"}"
+            "arguments": "{\"code\": \"try { await tools.snapshot_double({ value: -1 }) } catch (error) { inspect(error.message) }\", \"description\": \"Catch a structured inner tool denial\"}"
           }
         }
       }
@@ -2198,7 +1904,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "tool/ptc-dispatch-start",
-          "seq": 31,
+          "seq": 33,
           "time": 0,
           "data": {
             "rootCallId": "advanced-denied-ptc",
@@ -2218,7 +1924,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "tool/ptc-dispatch",
-          "seq": 32,
+          "seq": 34,
           "time": 0,
           "data": {
             "rootCallId": "advanced-denied-ptc",
@@ -2250,7 +1956,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "tool/result",
-          "seq": 33,
+          "seq": 35,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2265,7 +1971,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Auto review rejected tool \"snapshot_double\"; its body was not executed"
+                  "text": "Auto review rejected tool \"snapshot_double\"; its body was not executed\n"
                 }
               ],
               "isError": false,
@@ -2273,7 +1979,7 @@
             }
           },
           "sourceEventSeqs": [
-            30
+            32
           ],
           "surfaceOp": "append"
         }
@@ -2285,7 +1991,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "step/end",
-          "seq": 34,
+          "seq": 36,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2300,7 +2006,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "step/start",
-          "seq": 35,
+          "seq": 37,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2310,139 +2016,17 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "start",
-          "attemptId": "{{parent}}:4",
-          "revision": 20,
-          "turn": 1,
-          "step": 3
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
         "event": {
           "type": "session-log-deepseek/delivery-accepted",
-          "seq": 36,
+          "seq": 38,
           "time": 0,
           "data": {
             "sessionId": "{{parent}}",
             "sessionFormatVersion": 4,
-            "throughSeq": 35
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:4",
-          "revision": 21,
-          "index": 0,
-          "time": 0,
-          "chunk": {
-            "type": "block-start",
-            "index": 0,
-            "blockType": "text"
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:4",
-          "revision": 22,
-          "index": 1,
-          "time": 0,
-          "chunk": {
-            "type": "text-delta",
-            "index": 0,
-            "text": "ADVANCED_EXECUTABLE_OK"
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:4",
-          "revision": 23,
-          "index": 2,
-          "time": 0,
-          "chunk": {
-            "type": "block-end",
-            "index": 0,
-            "block": {
-              "type": "text",
-              "text": "ADVANCED_EXECUTABLE_OK"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:4",
-          "revision": 24,
-          "index": 3,
-          "time": 0,
-          "chunk": {
-            "type": "usage",
-            "usage": {
-              "inputTokens": 3,
-              "outputTokens": 3,
-              "totalTokens": 6
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "chunk",
-          "attemptId": "{{parent}}:4",
-          "revision": 25,
-          "index": 4,
-          "time": 0,
-          "chunk": {
-            "type": "finish",
-            "reason": {
-              "kind": "stop"
-            },
-            "replayState": {
-              "response": {
-                "kind": "deepseek-messages",
-                "version": 1,
-                "model": "smoke-model"
-              },
-              "blocks": [
-                {
-                  "type": "text"
-                }
-              ]
-            }
+            "throughSeq": 37
           }
         }
       }
@@ -2453,7 +2037,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "assistant/message",
-          "seq": 37,
+          "seq": 39,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2562,29 +2146,12 @@
       }
     },
     {
-      "method": "session.assistant_stream",
-      "payload": {
-        "sessionId": "{{parent}}",
-        "frame": {
-          "type": "end",
-          "attemptId": "{{parent}}:4",
-          "revision": 26,
-          "index": 5,
-          "outcome": {
-            "kind": "committed",
-            "eventType": "assistant/message",
-            "seq": 37
-          }
-        }
-      }
-    },
-    {
       "method": "session.event",
       "payload": {
         "sessionId": "{{parent}}",
         "event": {
           "type": "step/end",
-          "seq": 38,
+          "seq": 40,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2599,7 +2166,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "command/run",
-          "seq": 39,
+          "seq": 41,
           "time": 0,
           "data": {
             "commandId": "{{command:1}}",
@@ -2617,7 +2184,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "feedback/record",
-          "seq": 40,
+          "seq": 42,
           "time": 0,
           "data": {
             "text": "The session needs a clearer explanation."
@@ -2631,7 +2198,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "command/done",
-          "seq": 41,
+          "seq": 43,
           "time": 0,
           "data": {
             "commandId": "{{command:1}}",
@@ -2647,7 +2214,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "feedback/record",
-          "seq": 42,
+          "seq": 44,
           "time": 0,
           "data": {
             "category": "other"
@@ -2661,7 +2228,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "feedback/message-put",
-          "seq": 43,
+          "seq": 45,
           "time": 0,
           "data": {
             "sessionId": "{{parent}}",
@@ -2684,7 +2251,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "feedback/message-put",
-          "seq": 44,
+          "seq": 46,
           "time": 0,
           "data": {
             "sessionId": "{{parent}}",
@@ -2706,7 +2273,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "feedback/message-delete",
-          "seq": 45,
+          "seq": 47,
           "time": 0,
           "data": {
             "sessionId": "{{parent}}",
@@ -2721,7 +2288,7 @@
         "sessionId": "{{parent}}",
         "event": {
           "type": "turn/end",
-          "seq": 46,
+          "seq": 48,
           "time": 0,
           "data": {
             "turn": 1,
@@ -2737,12 +2304,6 @@
       "payload": {
         "sessionId": "{{parent}}",
         "status": "idle"
-      }
-    },
-    {
-      "method": "session.settled",
-      "payload": {
-        "sessionId": "{{parent}}"
       }
     }
   ]

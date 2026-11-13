@@ -16,7 +16,7 @@ function setup(owns = true) {
     messages.push({ method, payload: payload as Record<string, unknown> })
   })
   const transport: JsonRpcTransportPeer = { notify, request: vi.fn() }
-  const approvals = new SdkApprovals(ctx, transport, () => owns)
+  const approvals = new SdkApprovals(ctx, transport, () => owns, () => false)
   const request = (signal?: AbortSignal): ApprovalRequest => ({
     agent: { session: { id: SessionId('session') } } as Agent, toolName: 'bash', reason: 'One operation',
     ...(signal === undefined ? {} : { signal }),

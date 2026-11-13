@@ -15,7 +15,8 @@ const metadataSchema = z.object({
   ...(value.label === undefined ? {} : { label: value.label }),
 })).nullable()
 
-type ChildMetadata = z.infer<typeof metadataSchema>
+/** Durable child metadata the SDK server reads for creation notifications. */
+export type ChildMetadata = z.infer<typeof metadataSchema>
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap {

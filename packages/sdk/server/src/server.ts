@@ -6,9 +6,14 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { resolve } from 'node:path'
+import { QueryActivity } from './query-activity.ts'
+import { SdkUserQuestionBridge } from './user-questions.ts'
+import { queryCommand } from './query-input.ts'
+import { queryCommandImages, queryContent } from './query-content.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { admitEncodedImages, type EncodedImageAttachment, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
@@ -16,8 +21,8 @@ import { createUserMessage, ReasoningEffortId, type ContentBlock, type LlmRuntim
 import { carrierKeyOf, type Scoped } from '@deepseek-ai/dsh-scope'
 import { SessionLogOffset, SessionSeq, snapshotSessionEvent, type Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { SessionObservationReader, SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE } from '@deepseek-ai/dsh-session-query'
-import type {} from '@deepseek-ai/dsh-session-projection'
-import { sdkChildMetadataProjection } from './child-metadata.ts'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { sdkChildMetadataProjection, type ChildMetadata } from './child-metadata.ts'
 import { assertForkBudget, exportFork, importFork } from './fork.ts'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type SubagentRuntime from '@deepseek-ai/dsh-subagent'
@@ -31,8 +36,12 @@ import type {
 } from '@deepseek-ai/dsh-user-questions'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-user-approval'
+import type {} from '@deepseek-ai/dsh-schedule'
 import type {
+  ApprovalRequestParams,
   ApprovalRespondParams,
+  CommandExecution,
   SdkSubagentPromptParams,
   SdkSubagentInterruptParams,
   InitializeParams,
@@ -43,6 +52,8 @@ import type {
   JsonRpcTransportPeer,
   SessionAssistantStreamNotification,
   SessionEventNotification,
+  SessionQueryParams,
+  SessionQueryResult,
   SessionPromptParams,
   SessionSteerParams,
   SessionSettledNotification,
@@ -52,6 +63,7 @@ import type {
   SessionForkSnapshot,
   SdkForkResource,
   SessionPromptResult,
+  SessionResumeParams,
   SessionWaitParams,
   SessionWorkingDirectoryParams,
   SessionWorkingDirectorySetParams,
@@ -79,6 +91,11 @@ function encodedImage(block: SessionPromptParams['contentBlocks'][number]): bloc
   return block.type === 'image' && 'data' in block
 }
 
+/** The Agent a scoped subagent-service callback runs for. */
+function subagentParentOf(carrier: Scoped<SubagentRuntime>): Agent {
+  return carrierKeyOf(carrier) as Agent
+}
+
 async function durablePromptContent(ctx: Context, blocks: SessionPromptParams['contentBlocks']): Promise<ContentBlock[]> {
   const images = blocks.filter(encodedImage)
   if (images.length === 0) return blocks as ContentBlock[]
@@ -87,16 +104,12 @@ async function durablePromptContent(ctx: Context, blocks: SessionPromptParams['c
   const refs = await admitEncodedImages(attachments, images.map((image): EncodedImageAttachment => ({
     data: image.data,
     mediaType: image.mimeType,
+    ...image.name === undefined ? {} : { name: image.name },
   })))
   let next = 0
   return blocks.map(block => encodedImage(block)
     ? { type: 'image', attachment: refs[next++] as ImageAttachmentRef }
     : block)
-}
-
-/** Recover the delegating parent from the service-owned scoped carrier. */
-function subagentParentOf(carrier: Scoped<SubagentRuntime>): Agent {
-  return carrierKeyOf(carrier) as Agent
 }
 
 /** Deployment-specific status mapping for SDK turn and subagent outcomes. */
@@ -129,12 +142,30 @@ export class HarnessSdkJsonRpcServer {
   private readonly steers = new Map<string, { content: string; result: Promise<SessionPromptResult> }>()
   private readonly sessions = new Map<string, SessionRecord>()
   private readonly sessionCreations = new Map<string, Promise<SessionRecord>>()
+  /**
+   * The child-metadata projection handle, or undefined when the composition has no
+   * projection service. Registration resolves on a later microtask, so reads fall
+   * back to the registry's synchronous lookup until it settles.
+   */
+  private childMetadataHandle: ProjectionHandle<ChildMetadata> | undefined
   private readonly forkCreations = new Set<Promise<SessionForkResult>>()
   private readonly pendingInteractions = new Map<string, PendingInteraction>()
+  private readonly commandTasks = new Set<Promise<CommandExecution | undefined>>()
+  private readonly queryInvocation = new AsyncLocalStorage<QueryActivity>()
+  private readonly queryActivities = new Set<QueryActivity>()
+  private readonly goalLifetime: { dispose(): Promise<void> }
   private readonly disposers: (() => void)[] = []
   private shutdownTask: Promise<Record<string, never>> | undefined
   private shuttingDown = false
   private initialized = false
+  private approvalRequests = false
+  private notificationApprovals = false
+  private notificationQuestions = false
+  private readonly lifetime = new AbortController()
+  private readonly userQuestions: SdkUserQuestionBridge
+  private readonly initialization = Promise.withResolvers<void>()
+  /** Restored by a reminder and available for the client's first resume. */
+  private readonly scheduledSessions = new Map<string, Promise<SessionRecord>>()
 
   constructor(
     private readonly ctx: Context,
@@ -143,14 +174,18 @@ export class HarnessSdkJsonRpcServer {
   ) {
     this.observations = new SessionObservationReader(ctx, SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE)
     const projections = ctx.get('sessionProjections')
-    if (projections !== undefined) this.disposers.push(projections.register(sdkChildMetadataProjection))
+    if (projections !== undefined) {
+      const registration = projections.register(sdkChildMetadataProjection)
+      this.disposers.push(() => { void registration.then(handle => handle.dispose()) })
+      void registration.then((handle) => { this.childMetadataHandle = handle }, () => undefined)
+    }
     this.settlement = new SdkSessionSettlement(async (sessionId) => {
       await this.wait({ sessionId })
     }, (sessionId, error) => {
       const payload: SessionSettledNotification = { sessionId, ...(error === undefined ? {} : { error: error.message }) }
       this.transport.notify('session.settled', payload)
     })
-    this.approvals = new SdkApprovals(ctx, transport, agent => this.ownsAgent(agent))
+    this.approvals = new SdkApprovals(ctx, transport, agent => this.ownsAgent(agent), () => !this.notificationApprovals)
     this.subagentControl = new SdkSubagentControl(ctx, async (id) => {
       if (!this.initialized || this.shuttingDown) throw new Error('SDK server is not active')
       const rec = await this.getOrCreateSession(id)
@@ -158,7 +193,52 @@ export class HarnessSdkJsonRpcServer {
       return rec.handle.agent
     }, this.settlement)
     const settlement = this.settlement
+    this.goalLifetime = ctx.inject(['goals'], (goalCtx) => {
+      goalCtx.effect(() => () => {
+        for (const activity of this.queryActivities) activity.goalUnavailable()
+      })
+    })
+    this.disposers.push(ctx.on('approval/request', async (request, next) => {
+      if (!this.approvalRequests || !this.ownsAgent(request.agent)) return next()
+      const params: ApprovalRequestParams = {
+        sessionId: request.agent.session.id,
+        toolName: request.toolName,
+        ...(request.callId === undefined ? {} : { callId: request.callId }),
+        ...(request.reason === undefined ? {} : { reason: request.reason }),
+      }
+      const signal = request.signal === undefined
+        ? this.lifetime.signal
+        : AbortSignal.any([request.signal, this.lifetime.signal])
+      const result = await this.transport.request('approval/request', params, signal)
+      if (result === null || typeof result !== 'object' || !('outcome' in result)
+        || (result.outcome !== 'allowed-once' && result.outcome !== 'rejected' && result.outcome !== 'cancelled')) {
+        throw new TypeError('approval/request response requires an allowed-once, rejected, or cancelled outcome')
+      }
+      return result.outcome
+    }))
     const serverOptions = this.options
+    this.userQuestions = new SdkUserQuestionBridge(ctx, transport, agent =>
+      this.sessions.get(agent.session.id)?.handle.agent === agent)
+    this.disposers.push(ctx.on('schedule/resolve-agent', async (sessionId) => {
+      // Startup delivery must wait for the SDK model route and output limit.
+      await this.initialization.promise
+      if (this.shuttingDown) throw new Error('SDK server is shutting down')
+      const existing = this.sessions.get(sessionId)
+      const pending = this.sessionCreations.get(sessionId)
+      if (existing !== undefined) {
+        this.assertLiveAgent(existing, sessionId)
+        return existing.handle.agent
+      }
+      if (pending !== undefined) return (await pending).handle.agent
+      const restoration = this.openSession(sessionId, true)
+      this.scheduledSessions.set(sessionId, restoration)
+      try {
+        return (await restoration).handle.agent
+      } catch (error) {
+        this.scheduledSessions.delete(sessionId)
+        throw error
+      }
+    }))
     this.disposers.push(ctx.on('session/event', (session, event) => {
       const record = this.sessions.get(session.id)
       if (event.type === 'turn/end' && record?.handle.agent.session === session
@@ -186,7 +266,7 @@ export class HarnessSdkJsonRpcServer {
     }, { global: true }))
     this.disposers.push(ctx.on('session/created', (session) => {
       const parentSession = session.header.parentSession
-      if (parentSession === undefined) return
+      if (session.header.origin !== 'subagent' || parentSession === undefined) return
       settlement.linkChild(String(session.id), String(parentSession))
       const payload: SubagentStartedNotification = {
         parentSessionId: String(parentSession),
@@ -200,7 +280,6 @@ export class HarnessSdkJsonRpcServer {
       if (info.local) settlement.linkChild(String(info.id), parentId)
     }))
     this.disposers.push(ctx.on('subagent/end', function (this: Scoped<SubagentRuntime>, info: SubagentRunEndInfo) {
-      const parent = subagentParentOf(this)
       // This protocol reports only in-process child sessions. The service
       // snapshots the provider name and local flag through child disposal;
       // matching ids or parent lineage alone never establishes locality.
@@ -208,7 +287,7 @@ export class HarnessSdkJsonRpcServer {
       const payload: SubagentFinishedNotification = {
         provider: info.provider,
         agentId: String(info.id),
-        parentSessionId: String(parent.session.id),
+        parentSessionId: String(info.parentSessionId),
         childSessionId: String(info.id),
         status: successStatus(info.stopReason, serverOptions),
         stopReason: info.stopReason,
@@ -218,9 +297,11 @@ export class HarnessSdkJsonRpcServer {
       }
       transport.notify('subagent.finished', payload)
     }))
+    // The upstream capability routes questions through the server-to-client `user-question/ask`
+    // request; the fork's notification/response pair answers hosts that did not advertise it.
     this.disposers.push(ctx.on('user-questions/request', (request, next) => {
       const agent = request.agent
-      if (agent === undefined) return next()
+      if (agent === undefined || !this.notificationQuestions) return next()
       if (request.signal?.aborted) return Promise.reject(new Error('interaction was aborted'))
       const interactionId = randomUUID()
       const sessionId = String(agent.session.id)
@@ -253,6 +334,9 @@ export class HarnessSdkJsonRpcServer {
    * @returns server identity for the handshake.
    */
   async initialize(params: InitializeParams): Promise<InitializeResult> {
+    if (params.approvalRequests !== undefined && typeof params.approvalRequests !== 'boolean') {
+      throw new TypeError('initialize approvalRequests must be a boolean')
+    }
     if (params.reasoningEffort !== undefined
       && (typeof params.reasoningEffort !== 'string' || params.reasoningEffort.length === 0)) {
       throw new TypeError('initialize reasoningEffort must be a non-empty string')
@@ -284,7 +368,12 @@ export class HarnessSdkJsonRpcServer {
     this.model = model
     this.reasoningEffort = reasoningEffort
     this.maxTokens = params.maxTokens
+    this.approvalRequests = params.approvalRequests === true
+    this.notificationApprovals = params.capabilities?.approvalResponses === true && !this.approvalRequests
+    this.notificationQuestions = params.capabilities?.interactionRequests === true
+    this.userQuestions.enabled = params.capabilities?.userQuestions === true
     this.initialized = true
+    this.initialization.resolve()
     return {
       serverInfo: { name: 'deepseek-harness-sdk-runtime', version: '0.0.1' },
       capabilities: { sessionTreeSettled: true, approvalResponses: this.ctx.get('approval') !== undefined,
@@ -301,11 +390,13 @@ export class HarnessSdkJsonRpcServer {
     if (!this.initialized) throw new Error('SDK server is not initialized')
     if (params.requestId !== undefined && (typeof params.requestId !== 'string' || params.requestId.length === 0)) throw new TypeError('requestId must be a non-empty string')
     const rec = await this.getOrCreateSession(params.sessionId)
+    this.lifetime.signal.throwIfAborted()
     // An agent-loop-only reload disposes the loop's agents while this record
     // survives; a retained agent accepts followup() silently, so validate the
     // record against the live registry before delivery.
     this.assertLiveAgent(rec, params.sessionId)
     const content = await durablePromptContent(this.ctx, params.contentBlocks)
+    this.lifetime.signal.throwIfAborted()
     // Attachment admission crosses an async boundary where shutdown or an
     // agent-loop reload may detach the retained handle.
     this.assertLiveAgent(rec, params.sessionId)
@@ -316,6 +407,83 @@ export class HarnessSdkJsonRpcServer {
     this.settlement.begin(params.sessionId)
     rec.handle.agent.followup(message)
     return { messageId: message.id }
+  }
+
+  /**
+   * Dispatch text as a Desktop-style input; native commands own Session state changes.
+   * @param params - ordered content blocks and receiving Session.
+   * @returns a prompt receipt or native command acknowledgment; command activity completes by notification.
+   * @throws on runtime failure; a recognized command failure never falls back to a prompt.
+   */
+  async query(params: SessionQueryParams): Promise<SessionQueryResult> {
+    if (!this.initialized) throw new Error('SDK server is not initialized')
+    if (this.shuttingDown) throw new Error('SDK server is shutting down')
+    const text = params.contentBlocks.find(block => block.type === 'text')
+    if (text?.text.trim().startsWith('/')) {
+      const commands = this.ctx.get('commands')
+      if (commands !== undefined) {
+        const rec = await this.getOrCreateSession(params.sessionId)
+        this.lifetime.signal.throwIfAborted()
+        this.assertLiveAgent(rec, params.sessionId)
+        const line = queryCommand(text.text, commands.list(rec.handle.agent))
+        if (line !== undefined) {
+          const images = queryCommandImages(params.contentBlocks, text)
+          const activity: QueryActivity = new QueryActivity(this.ctx, rec.handle.agent, this.transport,
+            () => this.queryInvocation.getStore() === activity, this.lifetime.signal,
+            (current) => { this.queryActivities.delete(current) }, () => this.shuttingDown)
+          this.queryActivities.add(activity)
+          try {
+            const task = this.queryInvocation.run(activity, () => commands.execute(rec.handle.agent, line, images.map(image => ({
+              type: 'image', data: image.data, mediaType: image.mimeType,
+              ...image.name === undefined ? {} : { name: image.name },
+            })), this.lifetime.signal))
+            this.commandTasks.add(task)
+            try {
+              const execution = await task
+              if (execution === undefined) throw new Error('The selected command is unavailable in this SDK profile')
+              activity.accept(execution)
+              return { kind: 'command', execution }
+            } finally {
+              this.commandTasks.delete(task)
+            }
+          } catch (error) {
+            activity.close()
+            throw error
+          }
+        }
+      }
+    }
+    const receipt = await this.prompt({
+      sessionId: params.sessionId,
+      contentBlocks: params.contentBlocks,
+      ...params.requestId === undefined ? {} : { requestId: params.requestId },
+    })
+    return { kind: 'prompt', ...receipt }
+  }
+
+  /**
+   * Restore a persisted session and repair its interrupted final turn without sending input.
+   * Uses the initialized model route while preserving the stored session identity and directory.
+   * Rejects subagent, missing, unreadable, or already owned sessions; never creates a replacement.
+   * @param params - persisted session identity in the configured persistence store.
+   * @returns an empty result after the Agent is ready for prompts.
+   */
+  async resume(params: SessionResumeParams): Promise<Record<string, never>> {
+    if (!this.initialized) throw new Error('SDK server is not initialized')
+    if (this.shuttingDown) throw new Error('SDK server is shutting down')
+    const sessionId = params.sessionId
+    const restoration = this.scheduledSessions.get(sessionId)
+    if (restoration !== undefined) {
+      this.scheduledSessions.delete(sessionId)
+      const record = await restoration
+      this.assertLiveAgent(record, sessionId)
+      return {}
+    }
+    if (this.sessions.has(sessionId) || this.sessionCreations.has(sessionId)) {
+      throw new Error(`SDK session is already open or opening: ${sessionId}`)
+    }
+    await this.openSession(sessionId, true)
+    return {}
   }
 
   /**
@@ -335,7 +503,7 @@ export class HarnessSdkJsonRpcServer {
       this.assertLiveAgent(rec, params.sessionId)
       await agent.whenIdle()
       const idleSeq = agent.session.seq
-      const children = await subagents?.waitForChildren(agent)
+      const children = await subagents?.waitForTreeWork(agent)
       this.assertLiveAgent(rec, params.sessionId)
       if (!children && agent.status === 'idle' && agent.session.seq === idleSeq) {
         if (rec.failure !== undefined) throw rec.failure.error
@@ -473,12 +641,29 @@ export class HarnessSdkJsonRpcServer {
     }
   }
 
+  /**
+   * Resolves live SDK ownership; root lookup failures other than SubagentError/UNAUTHORIZED propagate.
+   * @param agent - Agent whose requests need routing.
+   * @returns Whether this server owns the Agent or its live subagent tree root.
+   */
   private ownsAgent(agent: Agent): boolean {
-    if (!this.initialized || this.shuttingDown || this.ctx.agents.get(agent.id) !== agent) return false
-    return [...this.sessions.keys()].some(root => this.settlement.belongsTo(String(agent.session.id), root))
+    if (!this.initialized || this.shuttingDown) return false
+    const agents = this.ctx.agents
+    if (agents.get(agent.id) !== agent) return false
+    if (this.sessions.get(agent.session.id)?.handle.agent === agent) return true
+    const subagents = this.ctx.get('subagents')
+    if (subagents === undefined) return false
+    let root: Agent
+    try {
+      root = subagents.rootOf(agent)
+    } catch (error: unknown) {
+      if (typeof error === 'object' && error !== null
+        && 'name' in error && error.name === 'SubagentError'
+        && 'code' in error && error.code === 'UNAUTHORIZED') return false
+      throw error
+    }
+    return this.sessions.get(root.session.id)?.handle.agent === root
   }
-
-
   private assertLiveAgent(rec: SessionRecord, sessionId: string): void {
     if (this.ctx.agents.get(rec.handle.agent.id) !== rec.handle.agent) {
       throw new Error(`session agent was disposed outside the server: ${sessionId}`)
@@ -529,9 +714,15 @@ export class HarnessSdkJsonRpcServer {
     this.settlement.close()
     try { this.approvals.close() } catch (error) { failures.push(error) }
     try { await this.subagentControl.close() } catch (error) { failures.push(error) }
+    this.lifetime.abort(new Error('SDK server is shutting down'))
+    this.userQuestions.close()
+    this.initialization.resolve()
     const pendingCreations = [...this.sessionCreations.values(), ...this.forkCreations]
     await Promise.allSettled(pendingCreations)
+    await Promise.allSettled([...this.commandTasks])
+    this.queryInvocation.disable()
     this.sessionCreations.clear()
+    this.scheduledSessions.clear()
     const records = [...this.sessions.values()]
     this.sessions.clear()
     this.steers.clear()
@@ -553,6 +744,7 @@ export class HarnessSdkJsonRpcServer {
       failures.push(error)
     }
     const teardownResults = await Promise.allSettled([
+      this.goalLifetime.dispose(),
       ...records.map(rec => Promise.resolve().then(() => rec.handle.dispose())),
       ...(this.llmFiber === undefined ? [] : [Promise.resolve().then(() => this.llmFiber?.dispose())]),
     ])
@@ -579,6 +771,24 @@ export class HarnessSdkJsonRpcServer {
         return this.initialize(params as unknown as InitializeParams)
       case 'session/prompt':
         return this.prompt(params as unknown as SessionPromptParams)
+      case 'session/query': {
+        if (typeof params?.sessionId !== 'string' || params.sessionId.length === 0
+          || Object.keys(params).some(key => key !== 'sessionId' && key !== 'contentBlocks' && key !== 'requestId')
+          || (params.requestId !== undefined && (typeof params.requestId !== 'string' || params.requestId.length === 0))) {
+          throw new TypeError('session/query requires only a non-empty sessionId, contentBlocks, and optional non-empty requestId')
+        }
+        return this.query({
+          sessionId: brandString<SessionId>(params.sessionId), contentBlocks: queryContent(params.contentBlocks),
+          ...params.requestId === undefined ? {} : { requestId: params.requestId as string },
+        })
+      }
+      case 'session/resume': {
+        const sessionId = params?.sessionId
+        if (typeof sessionId !== 'string' || sessionId.length === 0) {
+          throw new TypeError('session/resume requires a non-empty sessionId string')
+        }
+        return this.resume({ sessionId })
+      }
       case 'session/wait': {
         const sessionId = params?.sessionId
         if (typeof sessionId !== 'string') throw new TypeError('session/wait requires a sessionId string')
@@ -639,11 +849,16 @@ export class HarnessSdkJsonRpcServer {
 
   private async getOrCreateSession(sessionId: string): Promise<SessionRecord> {
     if (this.shuttingDown) throw new Error('SDK server is shutting down')
+    this.scheduledSessions.delete(sessionId)
     const existing = this.sessions.get(sessionId)
     if (existing) return existing
     const pending = this.sessionCreations.get(sessionId)
     if (pending) return pending
-    const creation = this.createSession(sessionId)
+    return this.openSession(sessionId, false)
+  }
+
+  private openSession(sessionId: string, resume: boolean): Promise<SessionRecord> {
+    const creation = this.createSession(sessionId, resume)
     this.sessionCreations.set(sessionId, creation)
     void creation.then(
       () => { this.sessionCreations.delete(sessionId) },
@@ -653,38 +868,67 @@ export class HarnessSdkJsonRpcServer {
   }
 
   private childMetadata(session: Session): Pick<SubagentStartedNotification, 'label' | 'mode' | 'provider'> {
+    const handle = this.childMetadataHandle
+    if (handle !== undefined) {
+      const descriptor = handle.stateOf(session)
+      if (descriptor === null || !session.isOwnSeq(descriptor.seq)) return {}
+      return {
+        mode: descriptor.mode, provider: descriptor.provider,
+        ...(descriptor.label === undefined ? {} : { label: descriptor.label }),
+      }
+    }
     const registry = this.ctx.get('sessionProjections')
-    const descriptor = registry?.stateOf(session, 'sdkChildMetadata')
-    if (descriptor === undefined) throw new Error('SDK child metadata requires its Session projection')
-    if (descriptor === null || !session.isOwnSeq(descriptor.seq)) return {}
+    if (registry === undefined) throw new Error('SDK child metadata requires its Session projection')
+    // Registration resolves on a later microtask; until then read the same unit
+    // through the registry's synchronous lookup.
+    const early = registry.stateOf(session, 'sdkChildMetadata') as ChildMetadata | undefined
+    if (early === undefined || early === null || !session.isOwnSeq(early.seq)) return {}
     return {
-      mode: descriptor.mode, provider: descriptor.provider,
-      ...(descriptor.label === undefined ? {} : { label: descriptor.label }),
+      mode: early.mode, provider: early.provider,
+      ...(early.label === undefined ? {} : { label: early.label }),
     }
   }
 
-  private async createSession(sessionId: string): Promise<SessionRecord> {
+  private async createSession(sessionId: string, resume: boolean): Promise<SessionRecord> {
+    if (resume && (await this.ctx.get('sessionPersistence')?.stat(brandString<SessionId>(sessionId)))?.header.origin === 'subagent') {
+      throw new Error(`subagent session "${sessionId}" cannot be resumed directly; resume its root session instead`)
+    }
     // No preset composition: this server's compositions keep the model-facing
     // rows in the host plane, so this agent reads them from the global layer. A
     // deployment that configures a roster has to join one here first
     // (@deepseek-ai/dsh-agent-preset-registry README, "Composing a child agent").
     const id = brandString<SessionId>(sessionId)
     const agentOptions = this.agentOptions()
+    const resumeAgent = (): Promise<AgentHandle> => this.ctx.agents.resume({
+      resumeSessionId: id,
+      agentOptions,
+      // The initialized route replaces the restored Session's model selection.
+      setup: (_agentCtx, agent) => {
+        const previous = agent.model.current()
+        const selection = { ...agentOptions }
+        if (selection.reasoningEffort === undefined && previous !== undefined
+          && previous.provider === selection.provider && previous.model === selection.model
+          && previous.reasoningEffort !== undefined) {
+          selection.reasoningEffort = previous.reasoningEffort
+        }
+        agent.model.select(selection)
+      },
+    })
     let handle: AgentHandle
-    try {
-      handle = await this.ctx.agents.create({
-        sessionId: id,
-        meta: { cwd: this.cwd },
-        agentOptions,
-      })
-    } catch (error: unknown) {
-      if (!(error instanceof Error && error.message === `session "${sessionId}" already exists`)) {
-        throw error
+    if (resume) {
+      handle = await resumeAgent()
+    } else {
+      try {
+        handle = await this.ctx.agents.create({
+          sessionId: id,
+          meta: { cwd: this.cwd },
+          agentOptions,
+        })
+      } catch (error: unknown) {
+        if (!(error instanceof Error && error.message === `session "${sessionId}" already exists`)) throw error
+        // A replacement process prompted a Session identity only its persistence store knows.
+        handle = await resumeAgent()
       }
-      handle = await this.ctx.agents.resume({
-        resumeSessionId: id,
-        agentOptions,
-      })
     }
     const rec: SessionRecord = { handle, failure: undefined }
     this.sessions.set(sessionId, rec)

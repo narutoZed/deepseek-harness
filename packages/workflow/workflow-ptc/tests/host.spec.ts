@@ -1,3 +1,4 @@
+import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -12,12 +13,14 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import PtcWorkflowEngine from '../src/index.ts'
 import { fakeParent } from './setup.ts'
 
-const completed: PtcRunResult = { logs: [], value: { value: null, stopReason: 'completed', agentsStarted: 0 } }
+const completed: PtcRunResult = { output: [], value: { value: null, stopReason: 'completed', agentsStarted: 0 } }
 type HostBindings = Record<string, PtcBindingFunction>
 
 class ControlledRuntime extends PtcRuntime {
   language = 'typescript'
   readonly isolation = 'process'
+  policyMode: 'read-only' | undefined = 'read-only'
+  override get sandboxMode(): 'read-only' | undefined { return this.policyMode }
   execute: (spec: PtcRunSpec) => Promise<PtcRunResult> = () => Promise.resolve(completed)
 
   resolve(request: PtcRunRequest): PtcRunSpec {
@@ -31,14 +34,14 @@ async function setup(execute?: (bindings: HostBindings, spec: PtcRunSpec) => Pro
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SessionStore)
-  await ctx.plugin(AgentRegistry)
   await ctx.plugin(SessionProjections)
+  await ctx.plugin(AgentRegistry)
   await ctx.plugin(SandboxPolicy, { mode: 'read-only' })
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'stub',
-    capabilities: { agentOptions: true, outputSchema: true, depthLimit: false, toolFilter: false, persona: false },
+    capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: false },
     inheritsParentContext: false,
     start: async () => ({
       id: SessionId('host-child'),
@@ -59,6 +62,37 @@ async function setup(execute?: (bindings: HostBindings, spec: PtcRunSpec) => Pro
 }
 
 describe('workflow host callback validation', () => {
+  it('runs an unconfined provider under full access without forwarding a sandbox policy', async () => {
+    const { runtime, parent, start } = await setup(async (_bindings, spec) => {
+      expect(spec.sandboxPolicy).toBeUndefined()
+      return completed
+    })
+    runtime.policyMode = undefined
+    setSandboxMode(parent.session, 'danger-full-access')
+    const handle = start()
+    try {
+      expect(await handle.result).toEqual({ value: null, stopReason: 'completed', agentsStarted: 0 })
+    } finally { await handle.dispose() }
+  })
+
+  it('settles a failed directory lookup when the runtime cannot confine execution', async () => {
+    const { ctx, runtime, start } = await setup()
+    runtime.policyMode = undefined
+    const ensureDirectory = vi.spyOn(ctx.workingDirectory, 'ensure').mockRejectedValue(new Error('selected directory is unavailable'))
+    const execute = vi.spyOn(runtime, 'run')
+    const run = start()
+    try {
+      const result = await run.result
+      expect(result.stopReason).toBe('error')
+      expect(result.error).toContain('selected directory is unavailable')
+      expect(execute).not.toHaveBeenCalled()
+    } finally {
+      await run.dispose()
+      ensureDirectory.mockRestore()
+      execute.mockRestore()
+    }
+  })
+
   it('retains its selected directory for the process and later children when the parent moves', async () => {
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
@@ -84,7 +118,7 @@ describe('workflow host callback validation', () => {
       expect(childStart).toHaveBeenCalledOnce()
       const selected = childStart.mock.calls[0]![0]
       expect(selected.provider).toBe('stub')
-      expect(selected.request.cwd).toBe(initial)
+      expect(selected.cwd).toBe(initial)
       expect(ensureDirectory).toHaveBeenCalledOnce()
     } finally {
       release.resolve(undefined)
@@ -131,17 +165,21 @@ describe('workflow host callback validation', () => {
     } finally { await handle.dispose() }
   })
 
-  it('carries Session authority and an explicit unlimited deadline to the runtime', async () => {
-    const { ctx, parent, start } = await setup(async (bindings, spec) => {
+  it.each([true, false])('carries Session cwd and an unlimited deadline with confinement capability %s', async (confined) => {
+    const { ctx, runtime, parent, start } = await setup(async (bindings, spec) => {
       expect(spec.timeoutMs).toBeNull()
       expect(spec.cwd).toBe(parent.session.header.cwd)
-      expect(spec.sandboxPolicy).toEqual(ctx.sandboxPolicy.resolve({ session: parent.session }))
+      expect(spec.sandboxPolicy).toEqual(confined ? ctx.sandboxPolicy.resolve({ session: parent.session }) : undefined)
       expect(await bindings.begin!({})).toMatchObject({ body: 'return null', meta: { name: 'host-test' } })
       return completed
     })
+    runtime.policyMode = confined ? 'read-only' : undefined
     const handle = start()
-    try { expect((await handle.result).stopReason).toBe('completed') }
-    finally { await handle.dispose() }
+    try {
+      const result = await handle.result
+      expect(result.stopReason, result.error).toBe(confined ? 'completed' : 'error')
+      if (!confined) expect(result.error).toContain('cannot enforce the read-only file policy')
+    } finally { await handle.dispose() }
   })
 })
 
@@ -158,7 +196,7 @@ describe('workflow runtime outcomes', () => {
       return completed
     })
     const activation = vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
-      childId: SessionId('ready-child'),
+      childId: SessionId('ready-child'), name: 'ready-child',
       result: Promise.resolve({ output: [], structured: { answer: 42 }, stopReason: 'completed' }),
       dispose: () => { disposing.resolve(undefined); return released.promise },
     })
@@ -169,16 +207,13 @@ describe('workflow runtime outcomes', () => {
       await disposing.promise
       expect(settled).toBe(false)
       expect(activation).toHaveBeenCalledOnce()
-      const { signal, ...delegation } = activation.mock.calls[0]![0]
+      const { signal, parent: delegatedParent, ...delegation } = activation.mock.calls[0]![0]
       expect(signal).toBeInstanceOf(AbortSignal)
-      const { parent: delegatedParent, ...request } = delegation.request
       expect(delegatedParent).toBe(parent)
-      expect({ ...delegation, request }).toEqual({
+      expect(delegation).toEqual({
         provider: 'stub', label: 'host-test child 1', delivery: 'caller',
-        request: {
-          cwd: ctx.workingDirectory.get(parent.session),
-          prompt: [{ type: 'text', text: 'answer' }], outputSchema: schema, agentOptions: { model: 'selected' },
-        },
+        cwd: ctx.workingDirectory.get(parent.session),
+        prompt: [{ type: 'text', text: 'answer' }], outputSchema: schema, agentOptions: { model: 'selected' },
       })
       released.resolve(undefined)
       await expect(run.result).resolves.toMatchObject({ stopReason: 'completed' })
@@ -195,7 +230,7 @@ describe('workflow runtime outcomes', () => {
     [{ stopReason: 'completed', agentsStarted: 0 }, 'missing its value'],
     [{ value: null, stopReason: 'error', agentsStarted: 0, error: 5 }, 'error must be a string'],
   ] as const)('maps an invalid terminal result %j to a workflow error', async (value, message) => {
-    const { start } = await setup(() => Promise.resolve({ logs: [], value }))
+    const { start } = await setup(() => Promise.resolve({ output: [], value }))
     const handle = start()
     try {
       const result = await handle.result
@@ -239,7 +274,7 @@ describe('workflow runtime outcomes', () => {
       return publication.promise
     })
     const child: SubagentActivation = {
-      childId: SessionId('late-child'),
+      childId: SessionId('late-child'), name: 'late-child',
       result: Promise.resolve({ output: [], stopReason: 'aborted' }),
       dispose: disposed,
     }
@@ -267,7 +302,7 @@ describe('workflow runtime outcomes', () => {
       return completed
     })
     vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
-      childId: SessionId('output-pending'), result: childResult.promise, dispose: disposed,
+      childId: SessionId('output-pending'), name: 'output-pending', result: childResult.promise, dispose: disposed,
     })
     const handle = start()
     let settled = false

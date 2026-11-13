@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
@@ -17,6 +18,7 @@ async function setup() {
   const ctx = new Context(); scopes.push(ctx)
   const root = { id: SessionId('root'), session: { id: SessionId('root') }, status: 'idle' } as Agent
   const get = vi.fn(() => root)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   vi.spyOn(ctx.agents, 'get').mockImplementation(get)
   await mountWorkingDirectoryFixture(ctx)
@@ -25,10 +27,10 @@ async function setup() {
     mode: 'continuable', depth: 1, activity: 'inactive', hasChildren: false, label: 'Child' }]
   const service = { listDescendants: vi.fn(async (_root: SessionId, _signal?: AbortSignal) => entries),
     prompt: vi.fn(async () => ({ messageId: MessageId('message-1') })),
-    interruptByParent: vi.fn(() => ({ accepted: true as const })) }
+    interruptByUser: vi.fn(() => ({ accepted: true as const })) }
   vi.spyOn(ctx.subagents, 'listDescendants').mockImplementation(service.listDescendants)
   vi.spyOn(ctx.subagents, 'prompt').mockImplementation(service.prompt)
-  vi.spyOn(ctx.subagents, 'interruptByParent').mockImplementation(service.interruptByParent)
+  vi.spyOn(ctx.subagents, 'interruptByUser').mockImplementation(service.interruptByUser)
   const settled = vi.fn(); const activity = new SdkSessionSettlement(async () => {}, settled)
   const openRoot = vi.fn(async () => root)
   const control = new SdkSubagentControl(ctx, openRoot, activity)
@@ -45,7 +47,7 @@ describe('SDK child control', () => {
     expect(retry).toEqual({ messageId: 'message-1', replayed: true })
     expect(service.prompt).toHaveBeenCalledTimes(1)
     expect(service.prompt.mock.calls[0]).toEqual([expect.objectContaining({
-      parentSessionId: 'root', childSessionId: 'child', delivery: 'queue', requestId: 'request-1',
+      childSessionId: 'child', delivery: 'queue', requestId: 'request-1',
     }), expect.any(AbortSignal)])
     await vi.waitFor(() => { expect(settled).toHaveBeenCalledWith('root', undefined) })
     await expect(control.prompt({ ...params, content: [{ type: 'text', text: 'Different' }] }))
@@ -62,7 +64,7 @@ describe('SDK child control', () => {
     entries[0] = { kind: 'child', id: SessionId('child'), parentId: SessionId('root'), mode: 'one-shot', depth: 1, activity: 'inactive', hasChildren: false, label: 'Child' }
     await expect(control.prompt(params)).rejects.toMatchObject({ data: { code: 'subagent/not-resumable' } })
     expect(service.prompt).not.toHaveBeenCalled()
-    expect(service.interruptByParent).not.toHaveBeenCalled()
+    expect(service.interruptByUser).not.toHaveBeenCalled()
     await control.close()
   })
 
@@ -77,7 +79,7 @@ describe('SDK child control', () => {
   it('signals only the requested child through its direct-parent authority', async () => {
     const { control, params, service } = await setup()
     await expect(control.interrupt(params)).resolves.toEqual({ accepted: true })
-    expect(service.interruptByParent).toHaveBeenCalledExactlyOnceWith('child', 'root', 'continuable')
+    expect(service.interruptByUser).toHaveBeenCalledExactlyOnceWith('child')
     await control.close()
   })
 
