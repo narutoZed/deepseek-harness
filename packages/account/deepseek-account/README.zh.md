@@ -56,7 +56,7 @@ getProfile / getBalance 将保存的授权 token 通过 x-dsh-auth-token 请求�
 
 platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，是 `authorize()` 所服务的 `harness` 域的地址。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
 
-`requestHeaders` 为 Platform 和 Harness API 请求添加仅 Host 使用的请求头。`accountRequestHeaders` 为资料、余额、Harness API 请求和原生内嵌页面覆盖这些请求头；Cookie 按名称合并。请求头值属于敏感配置，不包含在账号 UI 状态中。Authorization、X-DSH-Auth-Token、Host、Content-Type 及连接和消息分帧请求头由服务保留。客户端身份请求头覆盖部署配置中的同名请求头。重定向会失败，不会转发请求头。开发环境 Cookie 应保存在私有配置或环境变量中；不会自动收集浏览器 Cookie。
+`requestHeaders` 为 Platform 和 Harness API 请求添加仅 Host 使用的请求头。`accountRequestHeaders` 为资料、余额、Harness API 请求和原生内嵌页面覆盖这些请求头；Cookie 按名称合并。校验空的请求头配置时无需初始化 HTTP 请求头实现。请求头值属于敏感配置，不包含在账号 UI 状态中。Authorization、X-DSH-Auth-Token、Host、Content-Type 及连接和消息分帧请求头由服务保留。客户端身份请求头覆盖部署配置中的同名请求头。重定向会失败，不会转发请求头。开发环境 Cookie 应保存在私有配置或环境变量中；不会自动收集浏览器 Cookie。
 
 私有 patch 也可通过 Cordis 表达式读取环境变量：
 

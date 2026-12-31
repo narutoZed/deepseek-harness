@@ -62,12 +62,14 @@ export function browserUrl(value: string, origin: string, path: string, rewriteO
 /**
  * Validate Host-only deployment headers without exposing their values in diagnostics.
  * @param values - configured headers for the Platform origin.
- * @returns normalized headers; authorization, routing and framing remain provider-owned.
+ * @returns normalized headers, or an empty record without initializing Headers when none are configured.
  */
 export function platformHeaders(values: Record<string, string>): Record<string, string> {
+  const entries = Object.entries(values)
+  if (!entries.length) return {}
   const headers = new Headers()
   const names = new Set<string>()
-  for (const [name, value] of Object.entries(values)) {
+  for (const [name, value] of entries) {
     const key = name.toLowerCase()
     if (['authorization', ACCOUNT_TOKEN_HEADER, 'host', 'content-length', 'transfer-encoding', 'connection', 'content-type'].includes(key)
       || names.has(key)) throw new Error('account: requestHeaders contains a reserved or duplicate header')
