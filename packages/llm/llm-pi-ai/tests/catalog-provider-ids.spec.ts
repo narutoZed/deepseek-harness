@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 // no catalog data, such as the browser-worker preview).
 vi.mock('@earendil-works/pi-ai/providers/all', async importOriginal => ({
   ...await importOriginal<typeof import('@earendil-works/pi-ai/providers/all')>(),
+  builtinModels: () => { throw new Error('The full provider collection is unavailable') },
   builtinProviders: () => ['chat-provider', 'classifier-provider', 'uncataloged-provider'].map(id => ({ id })),
   getBuiltinModels: (provider: string) => provider === 'chat-provider' ? [{ id: 'chat-model' }] : [],
   getAllBuiltinModels: (provider: string) => {
@@ -17,6 +18,11 @@ vi.mock('@earendil-works/pi-ai/providers/all', async importOriginal => ({
 }))
 
 import { catalogModels, catalogProvider, catalogProviderIds } from '../src/catalog.ts'
+import { createModels } from '../src/models.ts'
+
+it('creates an empty collection without constructing the builtin providers', () => {
+  expect(createModels().getProviders()).toEqual([])
+})
 
 describe('catalog provider ids', () => {
   it('drops a provider that lists only non-chat models and keeps one that lists none', () => {

@@ -1,18 +1,18 @@
 /** pi-ai model helpers assembled from public narrow entry points. */
 
-import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import type {
   Api,
-  CreateModelsOptions,
   Model,
   ModelThinkingLevel,
-  MutableModels,
   Provider,
   ProviderAuth,
   ProviderStreams,
 } from '@earendil-works/pi-ai'
 import type { LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { THINKING_LEVELS } from './catalog.ts'
+
+/** Each snapshot or sign-in populates its own empty collection with the providers it uses. */
+export { createModels } from '@earendil-works/pi-ai/models'
 
 /** Input accepted by the static, single-protocol providers this package builds. */
 interface StaticProviderOptions {
@@ -22,17 +22,6 @@ interface StaticProviderOptions {
   auth: ProviderAuth
   models: readonly Model<Api>[]
   api: ProviderStreams
-}
-
-/**
- * Create an empty pi-ai collection without importing its aggregate entry point.
- * @param options - credential storage and ambient authentication integrations.
- * @returns a mutable collection with no registered providers.
- */
-export function createModels(options?: CreateModelsOptions): MutableModels {
-  const models = builtinModels(options)
-  models.clearProviders()
-  return models
 }
 
 /**
