@@ -1,7 +1,6 @@
 /** Bounded Git repository connection checks using the installer's Git configuration and environment. */
 import { mkdir, mkdtemp, open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { execa } from 'execa'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { classifyInstallFailure } from './install-failure.ts'
 import { HTTP_USER_INFO, type ParsedInstallSpec } from './install-spec.ts'
@@ -58,6 +57,7 @@ export async function checkGithubConnection(
 export async function checkGitConnection(
   spec: ParsedInstallSpec & { readonly kind: 'git' }, dir: string, options: GithubConnectionOptions,
 ): Promise<GithubConnectionFailure | undefined> {
+  const { execa } = await import('execa')
   const repository = spec.spec.replace(/#.*$/s, '')
     .replace(/^(?:github|gitlab|bitbucket|gist):/i, `https://${spec.host}/`)
     .replace(/^git\+/i, '')

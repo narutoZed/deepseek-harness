@@ -1,5 +1,4 @@
 /** The Git transport an installation of a self-hosted repository uses, chosen by probing access before pnpm starts. */
-import { execa } from 'execa'
 import hostedGitInfo from 'hosted-git-info'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import type { ParsedInstallSpec } from './install-spec.ts'
@@ -42,6 +41,7 @@ export function sshGitSpec(spec: ParsedInstallSpec): string | undefined {
  * @returns Whether `git ls-remote` listed the repository's HEAD.
  */
 async function readable(repository: string, dir: string, options: GitTransportOptions): Promise<boolean> {
+  const { execa } = await import('execa')
   const result = await execa('git', ['-c', 'core.askPass=', 'ls-remote', '--exit-code', '--', repository, 'HEAD'], {
     cwd: dir,
     env: {
