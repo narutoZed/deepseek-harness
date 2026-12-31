@@ -814,6 +814,7 @@ it('rejects reserved, duplicate and malformed deployment headers without disclos
   ]) {
     expect(() => platformHeaders(headers)).toThrow(/^account: requestHeaders/)
   }
+  expect(platformHeaders({})).toEqual({})
   expect(platformHeaders({ Cookie: 'test_gate=synthetic' })).toEqual({ cookie: 'test_gate=synthetic' })
 })
 
